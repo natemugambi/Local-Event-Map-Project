@@ -301,3 +301,38 @@ body.auth-page {
   min-height: 0;
   margin-top: 0;
 }
+
+/* Blocked hosts list on the Account page */
+.blocked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.blocked-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #2a2a2a;
+  font-size: 14px;
+  color: #ddd;
+  overflow-wrap: anywhere;
+}
+
+.blocked-list li:first-child {
+  border-top: none;
+}
+
+.blocked-list .blocked-empty {
+  color: #888;
+}
+
+.blocked-unblock {
+  width: auto;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+}

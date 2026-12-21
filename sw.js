@@ -1,11 +1,11 @@
-const CACHE_NAME = "the-spot-v18";
+const CACHE_NAME = "the-spot-v19";
 
 const APP_SHELL = [
   "/",
   "/index.html",
   "/style.css?v=12",
   "/sanitize.js?v=5",
-  "/script.js?v=20",
+  "/script.js?v=21",
   "/vendor/markerclusterer-2.5.3.min.js",
   "/manifest.json",
   "/icons/icon-192.png",

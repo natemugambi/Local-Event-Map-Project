@@ -48,6 +48,54 @@ async function loadAccount() {
 
 if (user) loadAccount();
 
+// ===== BLOCKED HOSTS =====
+// Each block shows the event it was made from (not the host's username)
+async function loadBlocks() {
+  const list = document.getElementById("blocked-list");
+  try {
+    const blocks = await api("/api/blocks");
+    list.replaceChildren();
+    if (blocks.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "blocked-empty";
+      empty.textContent = "You haven't blocked anyone.";
+      list.append(empty);
+      return;
+    }
+    for (const block of blocks) {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `Host of “${block.label}”`; // textContent: never read as HTML
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "auth-btn auth-btn-secondary blocked-unblock";
+      btn.textContent = "Unblock";
+      btn.addEventListener("click", () => unblock(block.id, item, btn));
+      item.append(label, btn);
+      list.append(item);
+    }
+  } catch (err) {
+    list.replaceChildren();
+    showMessage("blocked-message", "Couldn't load your blocked hosts.", "error");
+    console.error("Failed to load blocks:", err);
+  }
+}
+
+async function unblock(id, item, btn) {
+  btn.disabled = true;
+  try {
+    await api(`/api/blocks/${encodeURIComponent(id)}`, { method: "DELETE" });
+    item.remove();
+    showMessage("blocked-message", "Unblocked. Their events will show on the map again.", "success");
+    if (!document.querySelector("#blocked-list li")) loadBlocks();
+  } catch (err) {
+    showMessage("blocked-message", friendlyError(err), "error");
+    btn.disabled = false;
+  }
+}
+
+if (user) loadBlocks();
+
 document.getElementById("resend-btn").addEventListener("click", async (e) => {
   e.target.disabled = true;
   try {

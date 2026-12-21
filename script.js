@@ -26,6 +26,12 @@ function storedUser() {
   try { return JSON.parse(localStorage.getItem("tg_user")) || null; } catch { return null; }
 }
 
+// Login header for requests whose answer depends on who's asking
+function loginHeaders() {
+  const user = storedUser();
+  return user && user.token ? { "Authorization": `Bearer ${user.token}` } : {};
+}
+
 // Stable id for an event, used in share links and saved events:
 // community events use their database id, collected ones their date + name
 function eventKey(event) {
@@ -34,6 +40,7 @@ function eventKey(event) {
   return `${eventYmd(event) || "tba"}-${slug || "event"}`;
 }
 let allEvents = [];
+const blockedEventIds = new Set(); // community events hidden by "Block host" this visit
 
 // One color per category — used for pins, the legend, card labels and photo placeholders
 const CATEGORY_COLORS = {
@@ -200,7 +207,8 @@ async function loadEvents() {
     // (search keywords live in server/collector/sources.js), plus community-submitted events
     const [collectedEvents, submittedEvents, status] = await Promise.all([
       fetch(`${SERVER_URL}/api/events`).then(r => r.json()),
-      fetch(`${SERVER_URL}/api/submitted-events`).then(r => r.json()).catch(() => []),
+      // Sends the login (if any) so hosts this person blocked are left out
+      fetch(`${SERVER_URL}/api/submitted-events`, { headers: loginHeaders() }).then(r => r.json()).catch(() => []),
       fetch(`${SERVER_URL}/api/collector-status`).then(r => r.json()).catch(() => ({})),
     ]);
     updatedAt = status.updatedAt ? new Date(status.updatedAt) : null;
@@ -703,6 +711,7 @@ function renderEvents(eventsToRender) {
             <button class="popup-tool share-btn">Share</button>
             ${eventYmd(event) ? `<button class="popup-tool cal-btn" aria-expanded="false">Add to calendar ▾</button>` : ""}
             ${event.submitted ? `<button class="popup-tool report-btn" data-id="${safe.id}">Report</button>` : ""}
+            ${event.submitted ? `<button class="popup-tool block-btn">Block host</button>` : ""}
           </div>
           <div class="cal-menu" hidden>
             <a class="cal-google" target="_blank" rel="noopener noreferrer">Google Calendar</a>
@@ -723,6 +732,8 @@ function renderEvents(eventsToRender) {
         if (!box) return;
         const report = box.querySelector(".report-btn");
         if (report) report.addEventListener("click", () => reportEvent(event.id, report));
+        const block = box.querySelector(".block-btn");
+        if (block) block.addEventListener("click", () => blockHost(event, block));
         const photo = box.querySelector(".popup-photo");
         if (photo) photo.addEventListener("error", () => photo.remove());
         box.querySelector(".heart-btn").addEventListener("click", () => toggleSaved(event));
@@ -910,6 +921,7 @@ function applyFilters() {
     const liveKeys = new Set(live.map(eventKey));
     const extra = [...saved.entries()]
       .filter(([k, e]) => !liveKeys.has(k) && (eventYmd(e) || "") >= today && Number.isFinite(e.lat))
+      .filter(([, e]) => !(e.submitted && blockedEventIds.has(e.id)))
       .map(([, e]) => e);
     pool = [...live, ...extra].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   }
@@ -971,6 +983,48 @@ function clearSelection() {
 
 function closeActiveInfoWindow() {
   if (infoWindow) infoWindow.close();
+}
+
+// ===== BLOCK HOST =====
+// Hides every community event from this event's host, for this account only.
+// Undo on the Account page. The host isn't told.
+async function blockHost(event, btn) {
+  const user = storedUser();
+  if (!user) {
+    window.location.href = "login.html?reason=auth";
+    return;
+  }
+  if (!confirm("Block this host? You won't see any of their events. You can unblock them on your Account page.")) return;
+
+  btn.disabled = true;
+  btn.textContent = "Blocking...";
+  try {
+    const res = await fetch(`${SERVER_URL}/api/submitted-events/${encodeURIComponent(event.id)}/block`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${user.token}` },
+    });
+    if (res.status === 401) {
+      localStorage.removeItem("tg_user");
+      window.location.href = "login.html?reason=auth";
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      btn.textContent = data.error || "Couldn't block";
+      if (res.status !== 400) btn.disabled = false;
+      return;
+    }
+    // Take the host's events off the map and list right away
+    const hidden = new Set([event.id, ...(data.hidden_ids || [])]);
+    allEvents = allEvents.filter(e => !(e.submitted && hidden.has(e.id)));
+    hidden.forEach(id => blockedEventIds.add(id));
+    clearSelection();
+    applyFilters();
+  } catch (error) {
+    console.error("Failed to block host:", error);
+    btn.textContent = "Couldn't block";
+    btn.disabled = false;
+  }
 }
 
 // ===== REPORT EVENT =====

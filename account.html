@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Account — The Spot</title>
   <link rel="stylesheet" href="style.css?v=12" />
-  <link rel="stylesheet" href="auth.css?v=3" />
+  <link rel="stylesheet" href="auth.css?v=4" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" href="/favicon-32.png" type="image/png" />
@@ -58,6 +58,14 @@
       <p class="auth-message" id="logout-all-message"></p>
     </div>
 
+    <!-- BLOCKED HOSTS -->
+    <div class="auth-card">
+      <h2>Blocked hosts</h2>
+      <p class="auth-subtitle">You won't see community events from hosts you block. They aren't told. Block someone from the "Block host" button on any community event.</p>
+      <ul class="blocked-list" id="blocked-list"><li class="blocked-empty">Loading…</li></ul>
+      <p class="auth-message" id="blocked-message"></p>
+    </div>
+
     <!-- DELETE ACCOUNT -->
     <div class="auth-card auth-card-danger">
       <h2>Delete account</h2>
@@ -75,7 +83,7 @@
   </div>
 
   <script src="sanitize.js?v=5"></script>
-  <script src="account.js?v=1"></script>
+  <script src="account.js?v=2"></script>
   <script src="register-sw.js"></script>
 </body>
 </html>

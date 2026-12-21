@@ -313,7 +313,8 @@ app.post("/api/resend-verification", requireAuth, emailLimiter, async (req, res)
 // ===== SUBMITTED EVENTS =====
 
 app.get("/api/submitted-events", async (req, res) => {
-  // Past events drop off the map automatically; NULL dates (old rows) still show
+  // Past events drop off the map automatically; NULL dates (old rows) still show.
+  // A logged-in viewer also doesn't see events from hosts they've blocked.
   const result = await pool.query(
     // Only the fields the map displays — never user_id or report counts
     `SELECT id, name, category, date, time, city, venue, lat, lng, url, event_date, age_restriction, location_approximate,
@@ -321,9 +322,13 @@ app.get("/api/submitted-events", async (req, res) => {
      FROM submitted_events
      WHERE report_count < $1
        AND (event_date IS NULL OR event_date >= CURRENT_DATE)
+       AND ($2::int IS NULL OR user_id NOT IN
+             (SELECT blocked_user_id FROM blocked_users WHERE user_id = $2))
      ORDER BY event_date ASC NULLS LAST`,
-    [REPORT_THRESHOLD]
+    [REPORT_THRESHOLD, req.user?.userId ?? null]
   );
+  // The answer depends on who's asking, so no shared cache may reuse it for someone else
+  res.set("Cache-Control", "private, no-store");
   // Approximate-location events: send coordinates rounded to a ~1 km grid, so the
   // exact address never leaves the server (the browser can't be trusted to hide it)
   res.json(result.rows.map(e => e.location_approximate
@@ -531,6 +536,54 @@ app.post("/api/submitted-events/:id/report", requireAuth, reportLimiter, async (
   if (inserted.rowCount === 0)
     return res.status(409).json({ error: "You've already reported this event" });
 
+  res.json({ success: true });
+});
+
+// ===== BLOCKING HOSTS =====
+// Blocking hides every community event from that event's host, for you only.
+// It works from an event id, so the host's username and id are never revealed.
+const MAX_BLOCKS = 500;
+const blockLimiter = ipLimiter(60 * 60 * 1000, 30, "Too many blocks. Try again later.");
+
+app.post("/api/submitted-events/:id/block", requireAuth, blockLimiter, async (req, res) => {
+  const eventId = parseInt(req.params.id, 10);
+  if (!Number.isInteger(eventId)) return res.status(400).json({ error: "Invalid event id" });
+
+  const found = await pool.query(`SELECT user_id, name FROM submitted_events WHERE id = $1`, [eventId]);
+  const event = found.rows[0];
+  if (!event) return res.status(404).json({ error: "Event not found" });
+  if (event.user_id === req.user.userId)
+    return res.status(400).json({ error: "You can't block yourself" });
+
+  const count = await pool.query(`SELECT COUNT(*) FROM blocked_users WHERE user_id = $1`, [req.user.userId]);
+  if (parseInt(count.rows[0].count) >= MAX_BLOCKS)
+    return res.status(400).json({ error: "You've reached the block limit. Unblock someone on your Account page first." });
+
+  await pool.query(
+    `INSERT INTO blocked_users (user_id, blocked_user_id, label) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, blocked_user_id) DO NOTHING`,
+    [req.user.userId, event.user_id, String(event.name).slice(0, 120)]
+  );
+  // So the map can remove this host's events right away without reloading
+  const hidden = await pool.query(`SELECT id FROM submitted_events WHERE user_id = $1`, [event.user_id]);
+  console.log(`Block: user ${req.user.userId} blocked the host of event ${eventId}`);
+  res.json({ success: true, hidden_ids: hidden.rows.map(r => r.id) });
+});
+
+app.get("/api/blocks", requireAuth, async (req, res) => {
+  const result = await pool.query(
+    `SELECT id, label, created_at FROM blocked_users WHERE user_id = $1 ORDER BY created_at DESC`,
+    [req.user.userId]
+  );
+  res.json(result.rows);
+});
+
+app.delete("/api/blocks/:id", requireAuth, blockLimiter, async (req, res) => {
+  const blockId = parseInt(req.params.id, 10);
+  if (!Number.isInteger(blockId)) return res.status(400).json({ error: "Invalid id" });
+  // "AND user_id" means you can only remove your own blocks
+  const result = await pool.query(`DELETE FROM blocked_users WHERE id = $1 AND user_id = $2`, [blockId, req.user.userId]);
+  if (result.rowCount === 0) return res.status(404).json({ error: "Not found" });
   res.json({ success: true });
 });
 

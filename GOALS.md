@@ -36,6 +36,18 @@ open it, see what's happening tonight, know if you can get in.
 - [ ] Drive initial traffic — Instagram [@blackbayeventsz](https://www.instagram.com/blackbayeventsz/) linking to findthespot.net
 - [ ] Get local organizers and promoters posting their own events (nightlife, cookouts, pop-ups), not just Ticketmaster pulls
 
+## App Store and Google Play
+
+Plan: wrap the existing site with Capacitor; the server and database stay the same.
+- [x] Block hosts: hide a host's community events, undo on the Account page (Apple requires blocking for user-posted content)
+- [ ] Terms of use with a no-tolerance rule for objectionable content (Apple expects this for user-posted content)
+- [ ] Native features so Apple doesn't see "just a website": event reminders (notifications), native share sheet, native location
+- [ ] Mac setup: install Xcode 26+ and Android Studio, upgrade Node to 22+, free up disk space first
+- [ ] Developer accounts (owner does this): Apple $99/year, Google $25 once; use a findthespot.net contact email
+- [ ] Wrap with Capacitor; allow the app's origins on the server and check the Google Maps key works inside the app
+- [ ] Google Play: closed test with 12+ testers opted in for 14 days in a row before applying for production (recruit 15–20)
+- [ ] iPhone: TestFlight beta, then App Store review (screenshots, description, age rating, privacy answers, a test login for reviewers)
+
 ## Later
 
 - [ ] Organizer profiles and follower notifications
@@ -61,6 +73,8 @@ The code is live; these two steps (done by you in dashboards) switch on the emai
 ---
 
 ## Done
+
+- Block hosts: "Block host" on community events, Blocked hosts list on the Account page, privacy policy updated
 
 - [x] Import from link on the submit form (Eventbrite via API, Luma, Partiful, Posh, DICE, RA, Meetup) + approximate-location option for house parties; Eventbrite token in Railway (Nov 2026)
 - [x] Save events (♡), share links, add to calendar, Near me, link previews, community-event photos from imports, more search keywords (Nov 2026)

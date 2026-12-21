@@ -120,6 +120,20 @@ async function initDB() {
     )
   `);
 
+  // Hosts a user has blocked: their community events are hidden from that user.
+  // "label" is the event name they blocked from, so the Account page can show
+  // what each block is without revealing the host's username. Both sides cascade.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS blocked_users (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE (user_id, blocked_user_id)
+    )
+  `);
+
   console.log("Database tables ready");
 }
 
