@@ -25,6 +25,15 @@ const EMAIL_ENABLED = Boolean(RESEND_API_KEY);
 const EMAIL_FROM = process.env.EMAIL_FROM || "The Spot <no-reply@findthespot.net>";
 const SITE_URL = process.env.SITE_URL || "https://findthespot.net";
 
+// Moderation. Set in Railway → Variables:
+//   ADMIN_USERNAMES — comma-separated site usernames allowed to use admin.html
+//   ADMIN_EMAIL     — where report alerts go (needs RESEND_API_KEY too)
+const ADMIN_USERNAMES = new Set(
+  (process.env.ADMIN_USERNAMES || "").split(",").map(u => u.trim().toLowerCase()).filter(Boolean)
+);
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
+const isAdminName = username => ADMIN_USERNAMES.has(String(username).toLowerCase());
+
 // Railway sits one proxy hop in front of us — trust it so req.ip is the visitor's real IP
 app.set("trust proxy", 1);
 
@@ -92,11 +101,11 @@ async function authenticateToken(req, res, next) {
   }
 
   const result = await pool.query(
-    `SELECT username, token_version, email_verified FROM users WHERE id = $1`,
+    `SELECT username, token_version, email_verified, banned FROM users WHERE id = $1`,
     [decoded.userId]
   );
   const account = result.rows[0];
-  if (account && (decoded.tv || 0) === account.token_version) {
+  if (account && !account.banned && (decoded.tv || 0) === account.token_version) {
     req.user = { userId: decoded.userId, username: account.username, emailVerified: account.email_verified };
   }
   next();
@@ -182,6 +191,8 @@ app.post("/api/login", loginLimiter, async (req, res) => {
 
   const match = await bcrypt.compare(password, user.password);
   if (!match) return res.status(401).json({ error: "Invalid username or password" });
+  // Checked only after the password, so this can't be used to probe which accounts exist
+  if (user.banned) return res.status(403).json({ error: "This account has been suspended for breaking our Terms of Use." });
 
   res.json({ username: user.username, token: signToken(user) });
 });
@@ -196,6 +207,7 @@ app.get("/api/me", async (req, res) => {
     userId: req.user.userId,
     email_verified: me.email_verified,
     verification_required: EMAIL_ENABLED && !me.email_verified,
+    is_admin: isAdminName(me.username),
   });
 });
 
@@ -322,6 +334,7 @@ app.get("/api/submitted-events", async (req, res) => {
      FROM submitted_events
      WHERE report_count < $1
        AND (event_date IS NULL OR event_date >= CURRENT_DATE)
+       AND user_id NOT IN (SELECT id FROM users WHERE banned)
        AND ($2::int IS NULL OR user_id NOT IN
              (SELECT blocked_user_id FROM blocked_users WHERE user_id = $2))
      ORDER BY event_date ASC NULLS LAST`,
@@ -537,6 +550,8 @@ app.post("/api/submitted-events/:id/report", requireAuth, reportLimiter, async (
     return res.status(409).json({ error: "You've already reported this event" });
 
   res.json({ success: true });
+  // After answering, so a slow or failing email never affects the person reporting
+  sendReportAlert(eventId).catch(err => console.error("Report alert failed:", err.message));
 });
 
 // ===== BLOCKING HOSTS =====
@@ -586,6 +601,114 @@ app.delete("/api/blocks/:id", requireAuth, blockLimiter, async (req, res) => {
   if (result.rowCount === 0) return res.status(404).json({ error: "Not found" });
   res.json({ success: true });
 });
+
+// ===== MODERATION (admin only) =====
+// The admin page is just a screen: every route here checks, on the server, that the
+// logged-in account is listed in ADMIN_USERNAMES. Every action is written to the logs.
+function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "You must be logged in" });
+  if (!isAdminName(req.user.username)) return res.status(403).json({ error: "Not allowed" });
+  next();
+}
+const adminLimiter = ipLimiter(60 * 60 * 1000, 600, "Too many requests. Try again later.");
+const adminLog = (req, action) => console.log(`[admin] ${req.user.username}: ${action}`);
+
+function parseId(value) {
+  const id = parseInt(value, 10);
+  return Number.isInteger(id) && String(id) === String(value) ? id : null;
+}
+
+// Reported events (hidden or not), most-reported first, with who posted them
+app.get("/api/admin/reports", requireAdmin, adminLimiter, async (req, res) => {
+  const result = await pool.query(
+    `SELECT e.id, e.name, e.category, e.date, e.time, e.venue, e.city, e.url, e.event_date,
+            e.report_count, e.report_count >= $1 AS hidden,
+            (SELECT MAX(r.created_at) FROM event_reports r WHERE r.event_id = e.id) AS last_reported_at,
+            u.username AS poster, u.email AS poster_email, u.banned AS poster_banned
+     FROM submitted_events e JOIN users u ON u.id = e.user_id
+     WHERE e.report_count > 0
+     ORDER BY e.report_count DESC, last_reported_at DESC`,
+    [REPORT_THRESHOLD]
+  );
+  res.json({ threshold: REPORT_THRESHOLD, events: result.rows });
+});
+
+// Delete a reported event for good (its reports go with it)
+app.post("/api/admin/events/:id/remove", requireAdmin, adminLimiter, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  const result = await pool.query(`DELETE FROM submitted_events WHERE id = $1 RETURNING name`, [id]);
+  if (result.rowCount === 0) return res.status(404).json({ error: "Event not found" });
+  adminLog(req, `removed event ${id}`);
+  res.json({ success: true });
+});
+
+// The reports were wrong: put it back on the map. The old reports are kept, so the same
+// people can't report it again; anyone new still can.
+app.post("/api/admin/events/:id/dismiss", requireAdmin, adminLimiter, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  const result = await pool.query(`UPDATE submitted_events SET report_count = 0 WHERE id = $1`, [id]);
+  if (result.rowCount === 0) return res.status(404).json({ error: "Event not found" });
+  adminLog(req, `dismissed reports on event ${id}`);
+  res.json({ success: true });
+});
+
+// Ban whoever posted this event: signed out everywhere, can't log in, events hidden
+app.post("/api/admin/events/:id/ban-poster", requireAdmin, adminLimiter, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  const found = await pool.query(
+    `SELECT u.id, u.username FROM submitted_events e JOIN users u ON u.id = e.user_id WHERE e.id = $1`, [id]);
+  const poster = found.rows[0];
+  if (!poster) return res.status(404).json({ error: "Event not found" });
+  if (isAdminName(poster.username)) return res.status(400).json({ error: "Admins can't be banned here" });
+  await pool.query(`UPDATE users SET banned = true, token_version = token_version + 1 WHERE id = $1`, [poster.id]);
+  adminLog(req, `banned user ${poster.id} (poster of event ${id})`);
+  res.json({ success: true });
+});
+
+app.get("/api/admin/banned", requireAdmin, adminLimiter, async (req, res) => {
+  const result = await pool.query(
+    `SELECT id, username, email, created_at FROM users WHERE banned ORDER BY username`);
+  res.json(result.rows);
+});
+
+app.post("/api/admin/users/:id/unban", requireAdmin, adminLimiter, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  const result = await pool.query(`UPDATE users SET banned = false WHERE id = $1 AND banned`, [id]);
+  if (result.rowCount === 0) return res.status(404).json({ error: "Not found" });
+  adminLog(req, `unbanned user ${id}`);
+  res.json({ success: true });
+});
+
+// Emails ADMIN_EMAIL when an event is reported — at most once per event per hour
+async function sendReportAlert(eventId) {
+  if (!EMAIL_ENABLED || !ADMIN_EMAIL) return;
+  // Claims the alert in one statement, so two reports at once can't both send
+  const claimed = await pool.query(
+    `UPDATE submitted_events SET last_report_alert_at = NOW()
+     WHERE id = $1 AND (last_report_alert_at IS NULL OR last_report_alert_at < NOW() - INTERVAL '1 hour')
+     RETURNING name, report_count`,
+    [eventId]
+  );
+  const event = claimed.rows[0];
+  if (!event) return;
+  const hidden = event.report_count >= REPORT_THRESHOLD;
+  await sendEmail(ADMIN_EMAIL, `Reported on The Spot: ${event.name.slice(0, 80)}`, `
+    <p>A community event was reported.</p>
+    <p><strong>${escapeEmail(event.name)}</strong><br>
+       ${event.report_count} report${event.report_count === 1 ? "" : "s"}${hidden ? " — now hidden from the map" : ""}</p>
+    <p><a href="${SITE_URL}/admin.html">Review it on the admin page</a></p>
+    <p style="color:#888;font-size:12px">You get at most one of these per event per hour.</p>
+  `);
+}
+
+// User text going into an email's HTML must be escaped like anywhere else
+function escapeEmail(text) {
+  return String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 
 // ===== HELPERS =====
 const hashToken = token => crypto.createHash("sha256").update(token).digest("hex");

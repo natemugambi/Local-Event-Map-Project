@@ -41,7 +41,9 @@ open it, see what's happening tonight, know if you can get in.
 Plan: wrap the existing site with Capacitor; the server and database stay the same.
 - [x] Block hosts: hide a host's community events, undo on the Account page (Apple requires blocking for user-posted content)
 - [x] Terms of use with a no-tolerance rule for objectionable content (terms.html; agreed to at sign-up and when posting)
-- [ ] Get alerted about reports: the terms promise to review reports within 24 hours, but right now reports are only visible in the database (an email alert or a simple admin page)
+- [x] Admin page (admin.html): reported events with Remove / Dismiss reports / Ban poster, banned list with Unban
+- [ ] Turn on the admin page: add ADMIN_USERNAMES (your site username) in Railway → Variables
+- [ ] Turn on report alert emails: finish Resend (RESEND_API_KEY), then add ADMIN_EMAIL in Railway → Variables
 - [ ] Have someone review terms.html; it's plain-language and was not written by a lawyer
 - [ ] Native features so Apple doesn't see "just a website": event reminders (notifications), native share sheet, native location
 - [ ] Mac setup: install Xcode 26+ and Android Studio, upgrade Node to 22+, free up disk space first
@@ -75,6 +77,8 @@ The code is live; these two steps (done by you in dashboards) switch on the emai
 ---
 
 ## Done
+
+- Moderation: admin page, bans, and report alert emails (at most one per event per hour)
 
 - Terms of Use page, linked from sign-up, the submit form, the map, Account and Privacy
 

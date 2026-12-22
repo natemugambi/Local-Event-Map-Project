@@ -120,6 +120,11 @@ async function initDB() {
     )
   `);
 
+  // Moderation: banned accounts can't log in and their events are hidden.
+  // last_report_alert_at limits report alert emails to one per event per hour.
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE submitted_events ADD COLUMN IF NOT EXISTS last_report_alert_at TIMESTAMPTZ`);
+
   // Hosts a user has blocked: their community events are hidden from that user.
   // "label" is the event name they blocked from, so the Account page can show
   // what each block is without revealing the host's username. Both sides cascade.

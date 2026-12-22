@@ -40,6 +40,9 @@ async function loadAccount() {
     document.getElementById("account-username").textContent = me.username;
     document.getElementById("account-email").textContent = me.email;
     document.getElementById("verify-banner").hidden = !me.verification_required;
+    // Only a shortcut: the admin page itself is protected by the server
+    document.getElementById("admin-link").hidden = !me.is_admin;
+    document.getElementById("admin-sep").hidden = !me.is_admin;
   } catch (err) {
     document.getElementById("account-username").textContent = "Couldn't load your account";
     console.error("Failed to load account:", err);

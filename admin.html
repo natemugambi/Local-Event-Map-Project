@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Admin — The Spot</title>
+  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="auth.css?v=5" />
+  <link rel="icon" href="/favicon-32.png" type="image/png" />
+  <meta name="theme-color" content="#0d0d0d" />
+</head>
+<body class="auth-page">
+  <div class="auth-container auth-container-wide">
+    <div class="auth-logo">
+      <span class="logo-icon">✦</span>
+      <span class="logo-text">The <span>Spot</span></span>
+    </div>
+
+    <!-- Everything here is checked by the server; this page only shows what it's allowed to -->
+    <div class="auth-card">
+      <h2>Reported events</h2>
+      <p class="auth-subtitle" id="reports-intro">Loading…</p>
+      <p class="auth-message" id="admin-message"></p>
+      <div id="reports"></div>
+    </div>
+
+    <div class="auth-card">
+      <h2>Banned accounts</h2>
+      <p class="auth-subtitle">Banned accounts can't log in, and their events are hidden. Unban if it was a mistake.</p>
+      <ul class="blocked-list" id="banned-list"><li class="blocked-empty">Loading…</li></ul>
+    </div>
+
+    <p class="auth-switch"><a href="account.html">Account</a> · <a href="index.html">Back to Map</a></p>
+  </div>
+  <script src="sanitize.js?v=5"></script>
+  <script src="admin.js?v=1"></script>
+</body>
+</html>
